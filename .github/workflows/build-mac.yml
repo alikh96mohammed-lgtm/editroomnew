@@ -1,0 +1,52 @@
+name: Build Editroom macOS (CapCut Pro)
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip Project
+        run: |
+          ZIP_FILE=$(ls *.zip | head -n 1)
+          echo "Extracting $ZIP_FILE..."
+          rm -rf extracted
+          unzip -q "$ZIP_FILE" -d extracted
+
+      - name: Build Editroom.app
+        run: |
+          PROJ_PATH=$(find extracted -name "Editroom.xcodeproj" -maxdepth 3 | head -n 1)
+          PROJ_DIR=$(dirname "$PROJ_PATH")
+          echo "Building from $PROJ_DIR"
+          cd "$PROJ_DIR"
+          chmod +x Vendor/ffmpeg/ffmpeg || true
+          xcodebuild \
+            -project Editroom.xcodeproj \
+            -scheme Editroom \
+            -configuration Release \
+            -derivedDataPath "$GITHUB_WORKSPACE/build" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="" \
+            ENABLE_HARDENED_RUNTIME=NO \
+            build
+
+      - name: Package Editroom.app
+        run: |
+          APP_PATH="$GITHUB_WORKSPACE/build/Build/Products/Release/Editroom.app"
+          chmod +x "$APP_PATH/Contents/MacOS/Editroom" || true
+          chmod +x "$APP_PATH/Contents/MacOS/ffmpeg" || true
+          codesign --force --deep --sign - "$APP_PATH"
+          cd "$GITHUB_WORKSPACE/build/Build/Products/Release"
+          zip -r -y Editroom-CapCut-macOS.zip Editroom.app
+
+      - name: Upload Editroom App
+        uses: actions/upload-artifact@v4
+        with:
+          name: Editroom-CapCut-macOS
+          path: build/Build/Products/Release/Editroom-CapCut-macOS.zip
